@@ -1,0 +1,13 @@
+[
+  {"id":"fish","name":"Форель с лимоном","price":890,"category":"main","ingredients":["форель","лимон","лук"],"removable":["лук"],"allergens":["рыба"],"confirmed":true,"available":true,"tags":["нежное"],"pairs":[]},
+  {"id":"salad","name":"Томатный салат","price":260,"category":"starter","ingredients":["томаты","базилик"],"removable":["базилик"],"allergens":[],"confirmed":true,"available":true,"tags":["свежее"],"pairs":["fish"]},
+  {"id":"rice","name":"Рис с зеленью","price":180,"category":"side","ingredients":["рис","укроп"],"removable":["укроп"],"allergens":[],"confirmed":true,"available":true,"tags":["нейтральное"],"pairs":["fish"]},
+  {"id":"veg","name":"Овощи гриль","price":290,"category":"side","ingredients":["кабачок","перец"],"removable":[],"allergens":[],"confirmed":true,"available":true,"tags":["дымное"],"pairs":["fish"]},
+  {"id":"mors","name":"Морс","price":150,"category":"drink","ingredients":["вода","клюква"],"removable":[],"allergens":[],"confirmed":true,"available":true,"tags":["кислое"],"pairs":["fish"]},
+  {"id":"water","name":"Минеральная вода","price":100,"category":"drink","ingredients":["вода"],"removable":[],"allergens":[],"confirmed":true,"available":true,"tags":["нейтральное"],"pairs":[]},
+  {"id":"tea","name":"Мятный чай","price":190,"category":"drink","ingredients":["мята","вода"],"removable":[],"allergens":[],"confirmed":true,"available":true,"tags":["свежее"],"pairs":[]},
+  {"id":"wine","name":"Белое сухое, бокал","price":390,"category":"wine","alcohol":true,"ingredients":["вино","сульфиты"],"removable":[],"allergens":["сульфиты"],"confirmed":true,"available":true,"tags":["кислое"],"pairs":["fish"]},
+  {"id":"sorbet","name":"Клубничный сорбет","price":240,"category":"dessert","ingredients":["клубника","сахар"],"removable":[],"allergens":[],"confirmed":true,"available":true,"tags":["кислое"],"pairs":[]},
+  {"id":"cake","name":"Пирожное с арахисовой пастой","price":320,"category":"dessert","ingredients":["арахисовая паста","молоко","сахар"],"removable":[],"allergens":["арахис","молоко"],"confirmed":true,"available":true,"tags":["сладкое"],"pairs":[]},
+  {"id":"special","name":"Десерт дня","price":210,"category":"dessert","ingredients":[],"removable":[],"allergens":[],"confirmed":false,"available":true,"tags":[],"pairs":[]}
+]
