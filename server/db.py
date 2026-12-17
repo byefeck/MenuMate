@@ -56,6 +56,18 @@ def initialize(path: Path, *, refresh=False):
             photo TEXT, details TEXT NOT NULL)""")
         db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO settings VALUES ('rules', ?)", (json.dumps(DEFAULT_RULES),))
+        db.execute("""CREATE TABLE IF NOT EXISTS visits (
+            id INTEGER PRIMARY KEY, table_id TEXT NOT NULL UNIQUE)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visits(id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS guests (
+            id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visits(id),
+            session_token TEXT NOT NULL REFERENCES sessions(token),
+            UNIQUE(visit_id, session_token))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS cart_lines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, guest_id INTEGER NOT NULL REFERENCES guests(id),
+            dish_id TEXT NOT NULL REFERENCES menu(id), qty INTEGER NOT NULL CHECK(qty > 0),
+            omit TEXT NOT NULL, unit_price INTEGER NOT NULL CHECK(unit_price >= 0))""")
         if not refresh and db.execute("SELECT 1 FROM menu LIMIT 1").fetchone():
             return
         dishes = TypeAdapter(list[Dish]).validate_json(SEED.read_bytes())
