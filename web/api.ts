@@ -22,11 +22,41 @@ export interface Suggestions {
   items: {id: string; reasons: string[]; score: number}[]
 }
 
+export type Id = string | number
+
+export interface Visit {
+  guestId: Id
+  tableId: Id
+  restaurantId: Id
+  limit: number
+}
+
+export interface CartLine {
+  id: Id
+  guestId: Id
+  dishId: string
+  qty: number
+  omit: string[]
+  unitPrice: number
+}
+
+export interface OrderCart {
+  lines: CartLine[]
+  myTotal: number
+  total: number
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch('/api/' + path, {cache: 'no-store', ...init})
   if (!response.ok) {
     const error = await response.json().catch(() => null)
-    throw new Error(typeof error?.detail === 'string' ? error.detail : 'Не удалось выполнить запрос')
+    throw new ApiError(response.status, typeof error?.detail === 'string' ? error.detail : 'Не удалось выполнить запрос')
   }
   return response.json()
 }
