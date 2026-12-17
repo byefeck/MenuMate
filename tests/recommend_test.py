@@ -48,3 +48,58 @@ def test_limits_and_stages(menu):
     assert len(ids(menu, limit=3)) == 3
     assert len(ids(menu, rules={**DEFAULT_RULES, "limit":3})) == 3
     assert ids(menu, rules={"limit":5,"stages":{"main":["side"]}}) == ["rice","veg"]
+
+
+@pytest.mark.parametrize("ingredient", ["арахисовая паста", " АРАХИСОВЫЙ   соус "])
+@pytest.mark.parametrize("field", ["allergies", "exclude"])
+def test_peanut_in_ingredients_without_explicit_label(menu, ingredient, field):
+    # Меняем только тестовую копию. Отдельной метки «арахис» нет.
+    cake = next(dish for dish in menu if dish["id"] == "cake")
+    cake.update(ingredients=[ingredient], allergens=[], removable=[ingredient])
+    assert "cake" in ids(menu, stage="dessert")
+    assert "cake" not in ids(menu, stage="dessert", **{field: [" Арахис "]})
+    assert "cake" not in ids(menu, stage="dessert", exclude=[ingredient])
+    assert cake["allergens"] == []
+
+
+def test_unconfirmed_composition(menu):
+    desserts = dict(stage="dessert", hidden=["water", "tea", "mors"])
+    assert ids(menu, **desserts) == ["sorbet", "cake", "special"]
+    for field in ("allergies", "exclude"):
+        assert ids(menu, **desserts, **{field: ["рыба"]}) == ["sorbet", "cake"]
+
+
+def test_stop_list_and_hidden_are_independent(menu):
+    mors = next(dish for dish in menu if dish["id"] == "mors")
+    assert ids(menu)[0] == "mors"
+    mors["available"] = False
+    assert "mors" not in ids(menu, adult=True)
+    mors["available"] = True
+    assert "mors" not in ids(menu, hidden=["mors"])
+    assert ids(menu)[0] == "mors"
+
+
+@pytest.mark.parametrize(("category", "alcohol"), [("wine", False), ("drink", True)])
+def test_age_checks_both_flags(menu, category, alcohol):
+    wine = next(dish for dish in menu if dish["id"] == "wine")
+    wine.update(category=category, alcohol=alcohol)
+    assert "wine" not in ids(menu)
+    assert "wine" in ids(menu, adult=True)
+    assert "wine" not in ids(menu, adult=True, allergies=["сульфиты"])
+
+
+def test_portions_and_budget(menu):
+    assert result(menu, cart=["fish", "fish"]) == {
+        "remaining": -280, "status": "empty", "items": [],
+    }
+    assert result(menu, budget=None)["remaining"] is None
+    assert result(menu, cart=["fish", "mors"], enabled=False) == {
+        "remaining": 460, "status": "off", "items": [],
+    }
+
+
+@pytest.mark.parametrize(("guest", "restaurant"), [(1, 5), (5, 3), (3, 5), (5, 5)])
+def test_effective_limit(menu, guest, restaurant):
+    rules = {**DEFAULT_RULES, "limit": restaurant}
+    expected = ["mors", "rice", "veg", "water", "tea"]
+    assert ids(menu, rules=rules, limit=guest) == expected[:min(guest, restaurant)]

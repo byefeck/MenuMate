@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from engine.normalization import ingredient_terms, normalize, normalize_term
+
 Stage = Literal["start", "main", "dessert"]
 
 
@@ -36,10 +38,6 @@ STAGE_REASON = {
 }
 
 
-def normalize(values):
-    return {value.strip().casefold() for value in values}
-
-
 def recommend(menu: list[dict], profile: Preferences, rules: dict) -> dict:
     by_id = {dish["id"]: dish for dish in menu}
     if not set(profile.cart) <= by_id.keys():
@@ -63,15 +61,15 @@ def recommend(menu: list[dict], profile: Preferences, rules: dict) -> dict:
             continue
         if restricted and not dish["confirmed"]:
             continue
-        facts = normalize(dish["ingredients"] + dish["allergens"] + dish["tags"]
-                          + [dish["category"], dish["id"]])
+        facts = ingredient_terms(dish["ingredients"] + dish["allergens"])
+        facts.update(normalize(dish["tags"] + [dish["category"], dish["id"]]))
         if restricted & facts or disliked & facts:
             continue
         if remaining is not None and dish["price"] > remaining:
             continue
 
         pair = next((key for key in dish["pairs"] if key in profile.cart), None)
-        taste = next((tag for tag in dish["tags"] if tag.casefold() in liked), None)
+        taste = next((tag for tag in dish["tags"] if normalize_term(tag) in liked), None)
         reasons = []
         if pair:
             reasons.append(f'Сочетается с блюдом «{by_id[pair]["name"]}»')
