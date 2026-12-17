@@ -1,108 +1,135 @@
-import {Garnish} from './Garnish'
 import {useEffect, useRef, useState} from 'react'
 import {api, type Dish, type Stage, type Suggestions as Result} from '../api'
 import {rubles} from '../cart/Cart'
+import {Photo} from './Photo'
+import {DishMatch, type MatchProfile} from './DishMatch'
+import {Icon} from './Icon'
 
 const stages: [Stage, string][] = [['start','До заказа'], ['main','К основному'], ['dessert','К десерту']]
 
-interface Props {
-  menu: Dish[]
-  stage: Stage
-  setStage: (stage: Stage) => void
-  personal: string[]
-  budget: string
-  limit: number
-  adult: boolean
-  peanut: boolean
-  enabled: boolean
-  toggle: () => void
-  disabled: boolean
-  add: (id: string) => void
-}
-
-export function Suggestions({menu, stage, setStage, personal, budget, limit, adult, peanut,
-  enabled, toggle, disabled, add}: Props) {
-  const [result, setResult] = useState<Result>()
-  const [failed, setFailed] = useState(false)
-  const rail = useRef<HTMLDivElement>(null)
-  const body = JSON.stringify({cart: personal, stage, budget: budget === '' ? null : Number(budget),
-    limit, enabled, adult, likes: ['кислое'], allergies: peanut ? ['арахис'] : []})
-
+export function useSuggestions(menu: Dish[] | undefined, body: string) {
+  const [response, setResponse] = useState<{body: string, result?: Result}>()
   useEffect(() => {
-    setResult(undefined)
-    setFailed(false)
-    if (rail.current) rail.current.scrollLeft = 0
-  }, [body])
-
-  useEffect(() => {
+    if (!menu) return
     const controller = new AbortController()
     const {signal} = controller
     api<Result>('recommend', {method: 'POST', signal, headers: {'Content-Type': 'application/json'}, body})
-      .then(data => {
-        if (!signal.aborted) {
-          setResult(data)
-          setFailed(false)
-        }
-      })
-      .catch(() => { if (!signal.aborted) setFailed(true) })
+      .then(result => { if (!signal.aborted) setResponse({body, result}) })
+      .catch(() => { if (!signal.aborted) setResponse({body}) })
     return () => controller.abort()
   }, [body, menu])
 
-  function scroll(direction: number) {
-    const strip = rail.current
-    if (strip?.firstElementChild) strip.scrollBy({left: direction * strip.firstElementChild.clientWidth})
-  }
-
-  const items = result?.items.flatMap(({id, reasons}) => {
-    const dish = menu.find(d => d.id === id)
+  const current = response?.body === body ? response : undefined
+  const items = current?.result?.items.flatMap(({id, reasons}) => {
+    const dish = menu?.find(item => item.id === id)
     return dish?.available ? [{dish, reasons}] : []
   }) ?? []
+  return {items, loading: !current, failed: !!current && !current.result}
+}
 
-  return <section className="suggestions" aria-label="Для вас">
+interface Props {
+  profile: MatchProfile
+  data: ReturnType<typeof useSuggestions>
+  stage: Stage
+  setStage: (stage: Stage) => void
+  disabled: boolean
+  add: (id: string) => void
+  dislike: (id: string) => void
+  exclude?: string
+  hidden?: boolean
+  toggle?: () => void
+}
+
+export function Suggestions({data, stage, setStage, disabled, add, exclude, profile, dislike, hidden, toggle}: Props) {
+  if (hidden) return <button className="restore" onClick={toggle}><Icon name="star"/>Показать советы</button>
+  const items = data.items.filter(item => item.dish.id !== exclude)
+  if (exclude && !items.length) return null
+  return <section className="suggestions" aria-label="Для вас" aria-roledescription="карусель">
     <div className="heading">
-      <h2>Для вас
-        <svg width="35" height="35" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
-          <path d="M14 5Q15 18 27 19 15 21 14 34 12 21 1 19 12 18 14 5ZM28 0Q29 7 35 8 29 9 28 16 27 9 21 8 27 7 28 0Z"/>
-        </svg>
-      </h2>
-      <button className="toggle" role="switch" aria-checked={enabled} onClick={toggle}>Советы</button>
+      <h2><Icon name="star"/>Для вас</h2>
+      {!exclude && <select aria-label="Этап заказа" value={stage} onChange={event => setStage(event.target.value as Stage)}>
+        {stages.map(([id, name]) =>
+          <option key={id} value={id}>{name}</option>)}
+      </select>}
+      {toggle && <button className="hide-tips" onClick={toggle}>Скрыть</button>}
     </div>
-    {enabled && <>
-      <div className="stagebar">
-        <nav aria-label="Этап заказа">{stages.map(([id, name]) =>
-          <button key={id} aria-pressed={id === stage} onClick={() => setStage(id)}>{name}</button>)}</nav>
-        {!failed && items.length > 2 && <div className="arrows">
-          {[-1, 1].map(n => <button key={n} onClick={() => scroll(n)}
-            aria-label={n < 0 ? 'Предыдущий совет' : 'Следующий совет'}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 10h12m-5-5 5 5-5 5" transform={n < 0 ? 'rotate(180 10 10)' : undefined}/>
-            </svg>
-          </button>)}
-        </div>}
-      </div>
-      {failed ? <p role="alert">Не удалось загрузить советы. Повторяем запрос…</p>
-        : !result ? <p role="status">Подбираем блюда…</p>
-        : !items.length ? <p role="status">Подходящих дополнений нет. Можно продолжить выбор в меню.</p>
-        : <div className="rail" ref={rail}>
-          {items.map(({dish, reasons}) =>
-            <article key={dish.id} className="suggestion" data-dish={dish.id}>
-              <div className="description">
-                {dish.photo ? <img src={dish.photo} alt=""/> : <Garnish id={dish.id}/>}
-                <h3>{dish.name}</h3>
-                <p>{reasons.join('. ').replaceAll(' ₽', '\u00a0₽')}</p>
-              </div>
-              <div className="offer">
-                <strong>{rubles(dish.price)}</strong>
-                <button disabled={disabled} onClick={() => add(dish.id)}
-                  aria-label={'Добавить ' + dish.name + ' за ' + rubles(dish.price)}>
-                  <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor"
-                    strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M2 8h12M8 2v12"/></svg>
-                  Добавить
-                </button>
-              </div>
-            </article>)}
-        </div>}
-    </>}
+    {data.failed ? <p role="alert">Не удалось загрузить советы. Повторяем запрос…</p>
+      : data.loading ? <p role="status">Подбираем блюда…</p>
+      : !items.length ? <p role="status">Подходящих дополнений нет. Можно продолжить выбор в меню.</p>
+      : <Drum key={stage + ':' + items.map(item => item.dish.id).join(',')}
+          items={items} add={add} disabled={disabled} profile={profile} dislike={dislike}/>}
   </section>
+}
+
+interface DrumProps extends Pick<Props, 'add' | 'disabled' | 'profile' | 'dislike'> {
+  items: Props['data']['items']
+}
+
+function Drum({items, add, disabled, profile, dislike}: DrumProps) {
+  const [index, setIndex] = useState(0)
+  const start = useRef<{x: number, step: number} | null>(null)
+  const lastWheel = useRef(-Infinity)
+  const count = items.length
+  const rotate = (step: number) => setIndex(i => (i + step + count) % count)
+  const active = items[index].dish
+
+  return <div className="drum" onKeyDown={event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    if ((event.target as Element).closest('.plus,.dislike')) {
+      event.currentTarget.querySelector<HTMLButtonElement>('.arrows button:last-child')?.focus({preventScroll:true})
+    }
+    rotate(event.key === 'ArrowLeft' ? -1 : 1)
+  }}>
+    {count > 1 && <div className="arrows">
+      <button aria-label="Предыдущий совет" onClick={() => rotate(-1)}><Icon name="arrow"/></button>
+      <span aria-live="polite" aria-atomic="true">
+        <span className="sr-only">{active.name}, совет </span>{index + 1} / {count}
+      </span>
+      <button aria-label="Следующий совет" onClick={() => rotate(1)}><Icon name="arrow"/></button>
+    </div>}
+    <div className="reel" data-count={count}
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0 || (event.target as Element).closest('button')) return
+        const side = (event.target as Element).closest('article')?.dataset.side
+        start.current = {x:event.clientX, step:side === 'prev' ? -1 : side === 'next' ? 1 : 0}
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }}
+      onPointerCancel={() => { start.current = null }}
+      onPointerUp={event => {
+        if (start.current === null || !event.isPrimary) return
+        const {x, step} = start.current
+        const distance = event.clientX - x
+        start.current = null
+        if (Math.abs(distance) > 32) rotate(distance < 0 ? 1 : -1)
+        else if (step) rotate(step)
+      }}
+      onWheel={event => {
+        if (event.ctrlKey || Math.abs(event.deltaX) < Math.max(12, Math.abs(event.deltaY))) return
+        if (event.timeStamp - lastWheel.current > 350) rotate(Math.sign(event.deltaX))
+        lastWheel.current = event.timeStamp
+      }}>
+      {items.map(({dish, reasons}, i) => {
+        const offset = (i - index + count) % count
+        const side = offset === 0 ? 'active' : offset === 1 ? 'next' : offset === count - 1 ? 'prev' : 'hidden'
+        return <article key={dish.id} className="suggestion" data-side={side} data-dish={dish.id}
+          aria-hidden={i !== index}>
+          <Photo dish={dish}/>
+          <div className="suggestion-body">
+            {dish.confirmed ? <DishMatch dish={dish} profile={profile}/>
+              : <small className="warning">Состав не подтверждён</small>}
+            <h3>{dish.name}</h3>
+            <p>{reasons.join('. ').replaceAll(' ₽', '\u00a0₽')}</p>
+            <div className="offer">
+              <strong>{rubles(dish.price)}</strong>
+              {i === index && <button className="dislike" onClick={() => dislike(dish.id)}
+                aria-label={'Скрыть из рекомендаций · ' + dish.name}><Icon name="dislike"/></button>}
+              {i === index && <button className="plus" disabled={disabled} onClick={() => add(dish.id)}
+                aria-label={'Добавить ' + dish.name + ' за ' + rubles(dish.price)}><Icon name="plus"/></button>}
+            </div>
+          </div>
+        </article>
+      })}
+    </div>
+  </div>
 }

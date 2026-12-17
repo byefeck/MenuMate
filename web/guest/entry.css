@@ -1,0 +1,24 @@
+.guest:has(.table-entry) {padding-bottom:0}
+.table-entry {padding:calc(24px + env(safe-area-inset-top)) 0 32px}
+.viewfinder {
+  margin:28px 0;position:relative;height:clamp(204px,37dvh,350px);
+  display:grid;place-items:center;overflow:hidden;border-radius:28px;color:#d4f79d;
+  background:radial-gradient(circle at 50% 40%,#256846,#0a3528);
+}
+.viewfinder video {position:absolute;width:100%;height:100%;object-fit:cover}
+.viewfinder svg {height:29%;position:absolute}
+.scan-frame {position:absolute;height:68%;aspect-ratio:1}
+.scan-frame i {position:absolute;width:20%;height:20%;border:3px solid white;border-width:3px 0 0 3px;border-radius:14px 0 0}
+.scan-frame i:nth-child(2) {right:0;transform:rotate(90deg)}
+.scan-frame i:nth-child(3) {bottom:0;transform:rotate(-90deg)}
+.scan-frame i:last-child {bottom:0;right:0;transform:rotate(180deg)}
+.guest .table-entry h1 {font-size:34px}
+.table-entry p {font-size:16px;margin:10px 0 22px}
+.table-entry [role=status] {color:var(--warning);font-size:14px}
+.table-entry form {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:22px}
+.table-entry label {grid-column:1/-1;font-weight:650;font-size:15px}
+.table-entry input {width:100%;min-width:0;padding:12px 16px;border-radius:16px;font-weight:600}
+.table-entry form button {display:flex;align-items:center;justify-content:center;gap:10px;background:var(--sage);color:var(--deep);border-radius:16px;font-size:16px}
+.menu-search {position:relative;margin:12px 0 4px;display:flex;align-items:center}
+.menu-search svg {position:absolute;left:13px;color:var(--muted);pointer-events:none}
+.menu-search input[type=search] {width:100%;height:46px;padding:8px 12px 8px 43px;border:none;border-radius:15px;background:#edf0ea;font-size:16px}

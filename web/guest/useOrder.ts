@@ -64,6 +64,7 @@ export function useOrder(table: string) {
       }
       setSnapshot({menu, cart})
       if (!cart.lines.some(line => line.guestId === session.guestId)) setStage(undefined)
+      return true
     } catch (e) {
       setMessage(e instanceof ApiError && e.status === 409
         ? unavailable
@@ -73,12 +74,12 @@ export function useOrder(table: string) {
     }
   }
 
-  function add(id: string) {
+  function add(id: string, omit: string[] = []) {
     return change(async visit => {
       const current = await api<Dish[]>('menu')
       const dish = current.find(item => item.id === id)
       if (!dish?.available) return
-      const cart = await visit.add(dish)
+      const cart = await visit.add(dish.id, omit)
       if (dish.category === 'main') setStage(undefined)
       return cart
     })

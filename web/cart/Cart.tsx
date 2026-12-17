@@ -1,22 +1,36 @@
 import {useState} from 'react'
 import type {Dish, Id, OrderCart} from '../api'
+import {Photo} from '../guest/Photo'
+import {allergyWarning} from '../guest/Allergies'
 
 interface Props {
   cart: OrderCart
   menu: Dish[]
   guestId: Id
-  temporary: boolean
   disabled: boolean
   budget: string
+  allergies: string[]
   onRemove: (id: Id) => void
+  close: () => void
 }
 
 export const rubles = (value: number) => value.toLocaleString('ru-RU') + ' ₽'
 
-export function Cart({cart, menu, guestId, temporary, disabled, budget, onRemove}: Props) {
+export function Cart({cart, menu, guestId, disabled, budget, allergies, onRemove, close}: Props) {
+  const [submitted, setSubmitted] = useState(false)
   const [whole, setWhole] = useState(false)
   const lines = cart.lines.filter(line => whole || line.guestId === guestId)
   const remaining = Number(budget) - cart.myTotal
+  const blocked = lines.some(line => {
+    const dish = menu.find(d => d.id === line.dishId)
+    return !dish?.available || !!allergyWarning(dish, allergies)
+  })
+  if (submitted) return <section className="cart finished" role="status">
+    <h2>Заказ собран</h2>
+    <p>Демо · {rubles(cart.myTotal)}</p>
+    <p>В этом прототипе заказ остаётся в корзине и не отправляется на кухню.</p>
+    <button className="primary" onClick={close}>Вернуться в меню</button>
+  </section>
   return <section className="cart" aria-label="Заказ">
     <div className="scope">
       <button aria-pressed={!whole} onClick={() => setWhole(false)}>Мой заказ</button>
@@ -33,10 +47,14 @@ export function Cart({cart, menu, guestId, temporary, disabled, budget, onRemove
       const dish = menu.find(d => d.id === line.dishId)
       const name = dish?.name ?? line.dishId
       const mine = line.guestId === guestId
+      const warning = mine && dish && allergyWarning(dish, allergies)
       return <div key={line.id} className="line">
+        {dish && <Photo dish={dish}/>}
         <div>{name}{line.qty > 1 && ' × ' + line.qty}
+          {line.omit.length > 0 && <small>Исключено · {line.omit.join(', ')}</small>}
           {whole && <small>{mine ? 'Мой заказ' : 'Другой гость'}</small>}
           {!dish?.available && <small>Закончилось</small>}
+          {warning && <small className="warning">{warning}</small>}
         </div>
         <strong>{rubles(line.unitPrice * line.qty)}</strong>
         {mine && <button aria-label={'Убрать ' + name} disabled={disabled} onClick={() => onRemove(line.id)}>
@@ -51,11 +69,13 @@ export function Cart({cart, menu, guestId, temporary, disabled, budget, onRemove
         <span>{whole ? 'Итого за стол' : 'Итого'}</span>
         <strong>{rubles(whole ? cart.total : cart.myTotal)}</strong>
       </div>
-      {budget && <div className="sr-only">
+      {budget && <div className="balance">
         <span>{remaining < 0 ? 'Сверх бюджета' : 'Осталось'}{whole && ' у вас'}</span>
         <strong>{rubles(Math.abs(remaining))}</strong>
       </div>}
     </div>
-    {temporary && <small>Временная корзина · Только в этой вкладке</small>}
+    {!whole && (lines.length ? <button className="primary" disabled={disabled || blocked}
+      onClick={() => setSubmitted(true)}>Оформить заказ · Демо</button>
+      : <button className="primary" onClick={close}>К меню</button>)}
   </section>
 }

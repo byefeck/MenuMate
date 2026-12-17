@@ -1,10 +1,10 @@
 import {createRoot} from 'react-dom/client'
-import {Guest} from './guest/Guest'
+import {TableEntry} from './guest/TableEntry'
 import {Admin} from './admin/Admin'
 import './theme.css'
+import './guest/budget.css'
 
 const admin = /^\/admin\/?$/.test(location.pathname)
-const table = new URLSearchParams(location.search).get('table') || '7'
 createRoot(document.getElementById('root')!).render(
   <main className={admin ? undefined : 'guest'}>
     {admin ? <>
@@ -13,6 +13,6 @@ createRoot(document.getElementById('root')!).render(
         <span>Ресторан</span>
       </header>
       <Admin />
-    </> : <Guest table={table} />}
+    </> : <TableEntry />}
   </main>
 )
