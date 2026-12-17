@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from engine.recommend import Preferences, recommend
+from server import cart
 from server.admin.routes import router
 from server.db import PHOTOS, ROOT, connect, database_path, initialize, read_menu, read_rules
 
@@ -19,6 +20,7 @@ def create_app(path: Path | None = None) -> FastAPI:
     app = FastAPI(title="MenuMate", lifespan=lifespan)
     app.state.db_path = path or database_path()
     app.include_router(router)
+    app.include_router(cart.router)
 
     @app.get("/api/menu")
     def menu():
@@ -26,9 +28,11 @@ def create_app(path: Path | None = None) -> FastAPI:
             return read_menu(db)
 
     @app.post("/api/recommend")
-    def recommendations(profile: Preferences):
+    def recommendations(profile: Preferences, request: Request):
         with connect(app.state.db_path) as db:
             db.execute("BEGIN")
+            if cart.COOKIE in request.cookies:
+                profile.cart = cart.personal_cart(db, request)
             try:
                 return recommend(read_menu(db), profile, read_rules(db))
             except ValueError as exc:
