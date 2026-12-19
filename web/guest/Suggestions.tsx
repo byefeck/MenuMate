@@ -7,19 +7,20 @@ import {Icon} from './Icon'
 
 const stages: [Stage, string][] = [['start','До заказа'], ['main','К основному'], ['dessert','К десерту']]
 
-export function useSuggestions(menu: Dish[] | undefined, body: string) {
+export function useSuggestions(menu: Dish[] | undefined, body: string, preview = '') {
+  const key = preview + ':' + body
   const [response, setResponse] = useState<{body: string, result?: Result}>()
   useEffect(() => {
     if (!menu) return
     const controller = new AbortController()
     const {signal} = controller
-    api<Result>('recommend', {method: 'POST', signal, headers: {'Content-Type': 'application/json'}, body})
-      .then(result => { if (!signal.aborted) setResponse({body, result}) })
-      .catch(() => { if (!signal.aborted) setResponse({body}) })
+    api<Result>(preview ? 'recommend?preview=' + encodeURIComponent(preview) : 'recommend', {method: 'POST', signal, headers: {'Content-Type': 'application/json'}, body})
+      .then(result => { if (!signal.aborted) setResponse({body:key, result}) })
+      .catch(() => { if (!signal.aborted) setResponse({body:key}) })
     return () => controller.abort()
-  }, [body, menu])
+  }, [body, menu, preview, key])
 
-  const current = response?.body === body ? response : undefined
+  const current = response?.body === key ? response : undefined
   const items = current?.result?.items.flatMap(({id, reasons}) => {
     const dish = menu?.find(item => item.id === id)
     return dish?.available ? [{dish, reasons}] : []
@@ -46,7 +47,7 @@ export function Suggestions({data, stage, setStage, disabled, add, exclude, prof
   if (exclude && !items.length) return null
   return <section className="suggestions" aria-label="Для вас" aria-roledescription="карусель">
     <div className="heading">
-      <h2><Icon name="star"/>Для вас</h2>
+      <h2><Icon name="star"/>{exclude ? "К этому блюду" : "Для вас"}</h2>
       {!exclude && <select aria-label="Этап заказа" value={stage} onChange={event => setStage(event.target.value as Stage)}>
         {stages.map(([id, name]) =>
           <option key={id} value={id}>{name}</option>)}

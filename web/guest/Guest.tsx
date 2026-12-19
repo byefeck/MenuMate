@@ -1,5 +1,5 @@
-import {useState} from 'react'
-import type {Dish} from '../api'
+import {useRef, useState} from 'react'
+import {api, type Dish} from '../api'
 import {Cart, rubles} from '../cart/Cart'
 import {Suggestions, useSuggestions} from './Suggestions'
 import {useOrder} from './useOrder'
@@ -9,7 +9,7 @@ import {DishMatch} from './DishMatch'
 import {Photo} from './Photo'
 import {Icon} from './Icon'
 import {Overlay} from './Overlay'
-import {PreferenceList, allergyWarning, normalize, removableConflict, withInput} from './Allergies'
+import {PreferenceList, allergyNames, allergyWarning, normalize, removableConflict, withInput} from './Allergies'
 
 const categories = {
   main: 'Горячее', starter: 'Закуски', side: 'Гарниры',
@@ -19,14 +19,16 @@ const categories = {
 type Tab = 'all' | 'personal' | 'profile'
 type Panel = {type: 'cart'} | {type: 'dish', id: string, omit: string[]}
 
-export function Guest({table}: {table: string}) {
+export function Guest({table, username}: {table: string, username: string}) {
   const {session, snapshot, mine, stage, setStage, busy, error, message, add, remove} = useOrder(table)
   const preferences = usePreferences(session)
   const {allergies = [], tastes = [], hidden = [], budget = ''} = preferences ?? {}
   const limit = budget === '' ? null : Number(budget)
-  const [nickname, setNickname] = useState('')
+
   const [showTips, setShowTips] = useState(true)
   const [adult, setAdult] = useState(false)
+  const [excludeText, setExcludeText] = useState('')
+  const exclude = withInput([], excludeText)
   const [draft, setDraft] = useState('')
   const [tasteDraft, setTasteDraft] = useState('')
   const [tab, setTab] = useState<Tab>('personal')
@@ -34,32 +36,63 @@ export function Guest({table}: {table: string}) {
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
   const [panel, setPanel] = useState<Panel>()
-  const data = useSuggestions(preferences?.username && personal && showTips ? snapshot?.menu : undefined, JSON.stringify({
+  const [ai, setAi] = useState<{query:string, ids?:string[], failed?:boolean}>()
+  const pending = useRef<AbortController | null>(null)
+  function resetSearch(value:string) {
+    pending.current?.abort()
+    setAi(undefined)
+    setQuery(value)
+  }
+  async function ask() {
+    if (!query.trim()) return
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    setCategory('')
+    setAi({query})
+    try {
+      const result = await api<{ids:string[]}>('search', {method:'POST',
+        signal:controller.signal, headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({query:query.trim(), adult})})
+      if (!controller.signal.aborted) setAi({query, ids: result.ids})
+    } catch {
+      if (!controller.signal.aborted) setAi({query, failed:true})
+    }
+  }
+  const preview = panel?.type === 'dish' ? panel.id : ''
+  const body = JSON.stringify({
     cart: mine.flatMap(line => Array<string>(line.qty).fill(line.dishId)),
     stage, budget: limit, limit: 3, enabled: showTips, adult,
-    likes: tastes, allergies, hidden
-  }))
+    likes: tastes, allergies, hidden, exclude
+  })
+  const data = useSuggestions(preferences && personal && showTips ? snapshot?.menu : undefined, body)
+  const detail = useSuggestions(preferences && preview && showTips ? snapshot?.menu : undefined, body, preview)
 
   if (!snapshot || !session || !preferences) return error ? <p role="alert">{error}</p> : <p role="status">Загружаем меню и заказ…</p>
 
   const {menu, cart} = snapshot
-  const {update, username} = preferences
+  const {update} = preferences
   const eligible = menu.filter(d => adult || !(d.alcohol || d.category === 'wine'))
   const catalog = eligible.filter(d => !hidden.includes(d.id))
   const matchesTaste = (dish: Dish) => dish.tags.some(tag => tastes.includes(normalize(tag)))
-  const visible = personal ? catalog.filter(d => d.available &&
+  const visible = personal ? catalog.filter(d => d.available && !allergyWarning(d, exclude) &&
     (limit === null || d.price <= limit - cart.myTotal) &&
-    (!allergyWarning(d, allergies) || removableConflict(d, allergies)))
+    !allergyWarning(d, allergies))
     .sort((a,b) => Number(matchesTaste(b)) - Number(matchesTaste(a))) : catalog
   const groups = ['', ...new Set(visible.map(d => d.category))]
   const current = groups.includes(category) ? category : ''
   const search = normalize(query).replaceAll('ё', 'е')
-  const results = visible.filter(dish => (!current || dish.category === current) &&
+  const smart = ai?.ids
+  const results = smart ? smart.flatMap(id => visible.filter(d => d.id===id && d.available &&
+    !allergyWarning(d, allergies) && !allergyWarning(d, exclude) && (!current || d.category===current)))
+    : visible.filter(dish => (!current || dish.category === current) &&
     (!search || [dish.name, ...dish.ingredients, ...dish.tags].some(value =>
       normalize(value).replaceAll('ё', 'е').includes(search))))
   const selected = panel?.type === 'dish' ? eligible.find(d => d.id === panel.id) : undefined
   const disabled = busy || !!error
   const conflict = (dish: Dish) => !!allergyWarning(dish, allergies)
+  const canRequest = (dish: Dish, omit: string[]) => !conflict(dish) ||
+    (removableConflict(dish, allergies) && allergyNames(dish, allergies).every(name => omit.map(normalize).includes(name)))
   const warning = (dish: Dish) => !dish.available ? 'Закончилось'
     : !dish.confirmed ? 'Состав не подтверждён' : allergyWarning(dish, allergies)
   const alert = error || message || preferences.warning
@@ -79,7 +112,7 @@ export function Guest({table}: {table: string}) {
 
   async function order(id: string, omit: string[] = []) {
     const dish = menu.find(item => item.id === id)
-    if (!dish || hidden.includes(id) || conflict(dish)) return
+    if (!dish || hidden.includes(id) || !canRequest(dish, omit)) return
     if (!await add(id, omit)) return
     setPanel(previous => previous === panel ? undefined : previous)
     if (dish.category === 'main') window.scrollTo({top: 0})
@@ -88,7 +121,7 @@ export function Guest({table}: {table: string}) {
   function navigate(next: Tab) {
     if (tab === 'profile') commitDrafts()
     setTab(next)
-    setQuery('')
+    resetSearch('')
     setCategory('')
     window.scrollTo({top:0})
   }
@@ -101,29 +134,7 @@ export function Guest({table}: {table: string}) {
   const profile = {allergies, tastes}
   const recommendations = {data, stage, setStage, disabled, add: order, profile, dislike}
   const quantity = mine.reduce((sum, line) => sum + line.qty, 0)
-  const brand = <span className="wordmark">Menu<em>Mate</em></span>
-  const entryDish = menu.find(d => d.id === 'salad') ?? menu[0]
-  if (!username) return <section className="welcome">
-    <div className="entry-photo">
-      {entryDish && <Photo dish={entryDish} eager/>}
-      {brand}
-    </div>
-    <form onSubmit={event => {
-      event.preventDefault()
-      if (!nickname.trim()) return
-      update({username:nickname.trim()})
-      navigate('profile')
-    }}>
-      <small>Столик {table} · Демо</small>
-      <h1>Меню <em>под вас</em></h1>
-      <p>Выберите ник, чтобы настроить меню по своему вкусу.</p>
-      <label htmlFor="nickname">Псевдоним</label>
-      <input id="nickname" value={nickname} onChange={event => setNickname(event.target.value)}
-        placeholder="Например, kiwi" autoComplete="off" required/>
-      <button className="primary" disabled={!nickname.trim()}>Продолжить <Icon name="arrow"/></button>
-      <small>Демо-профиль сохранится в этом браузере.</small>
-    </form>
-  </section>
+  const brand = <span className="wordmark">По<em>Вкусу</em></span>
   return <>
     <header>
       <div><h1>{brand}</h1><small>Столик {table} · Демо</small></div>
@@ -154,6 +165,9 @@ export function Guest({table}: {table: string}) {
           onChange={tastes => update({tastes})} onAdd={() => commitDrafts('taste')}/>
         <PreferenceList kind="allergy" menu={menu} values={allergies} draft={draft} onDraft={setDraft}
           onChange={allergies => update({allergies})} onAdd={() => commitDrafts('allergy')}/>
+        <div className="preference-list"><label htmlFor="excluded">Что исключить из советов?</label>
+        <div className="preference-entry"><input id="excluded" type="text" placeholder="Например, клюква" value={excludeText}
+          onChange={event => setExcludeText(event.target.value)}/></div></div>
         <label>Мне есть 18 лет <input type="checkbox" checked={adult} onChange={e => setAdult(e.target.checked)}/></label>
         <button className="primary" onClick={() => navigate('personal')}>К рекомендациям <Icon name="arrow"/></button>
         <section className="dislikes">
@@ -172,13 +186,16 @@ export function Guest({table}: {table: string}) {
       </section> : <>
     {personal ? !search && <Suggestions {...recommendations} hidden={!showTips} toggle={() => setShowTips(!showTips)}/>
       : <h2 className="catalog-title">Всё меню</h2>}
-    <label className="menu-search">
+    <div className="menu-search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
         <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
       </svg>
-      <input type="search" aria-label="Поиск по меню" placeholder="Блюдо, ингредиент или вкус"
-        value={query} onChange={event => setQuery(event.target.value)} enterKeyHint="search"/>
-    </label>
+      <input type="search" aria-label="Поиск по меню" placeholder="Блюдо, вкус или вопрос" maxLength={180} onKeyDown={e=>{if(e.key==="Enter" && query.trim()) ask()}}
+        value={query} onChange={event => resetSearch(event.target.value)} enterKeyHint="search"/>
+      <button className="ask" disabled={!search || (!!ai && !ai.ids && !ai.failed)} onClick={ask}>Спросить ИИ</button>
+    </div>
+    {ai && <div className="assistant-result"><strong>«{ai.query}»</strong><p className="ai-answer" role="status">{ai.failed ? 'ИИ недоступен. Работает обычный поиск.' :
+      !ai.ids ? 'ИИ ищет в меню…' : results.length ? 'ИИ нашёл в меню' : 'ИИ не нашёл подходящих блюд'}</p></div>}
     <nav className="categories" key={tab} aria-label="Категории меню">
       {groups.map(group => {
         const known = Object.hasOwn(categories, group) ? group as keyof typeof categories : undefined
@@ -192,7 +209,7 @@ export function Guest({table}: {table: string}) {
       })}
     </nav>
     <section aria-label="Меню">
-      {!results.length && <p role="status">{search ? 'Ничего не найдено. Измените запрос или категорию.' : personal ? 'Нет блюд с учётом бюджета и ограничений. Откройте «Всё меню».' : 'Нет блюд для показа. Проверьте скрытые блюда в профиле.'}</p>}
+      {!results.length && (!ai || ai.failed) && <p role="status">{search ? 'Ничего не найдено. Измените запрос или категорию.' : personal ? 'Нет блюд с учётом бюджета и ограничений. Откройте «Всё меню».' : 'Нет блюд для показа. Проверьте скрытые блюда в профиле.'}</p>}
       <div className="dishes" key={tab + current}>
         {results.map((dish, index) => {
           const count = mine.filter(line => line.dishId === dish.id).reduce((sum,line) => sum + line.qty, 0)
@@ -204,14 +221,14 @@ export function Guest({table}: {table: string}) {
             {count > 0 && <span key={count} className="added"><Icon name="check"/>В заказе · {count}</span>}
             <h3><button className="open-dish" aria-haspopup="dialog"
               onClick={() => setPanel({type:'dish', id:dish.id, omit:[]})}>{dish.name}</button></h3>
-            {warning(dish) ? <p className="warning">{warning(dish)}</p> : null}
+            {warning(dish) && (!dish.confirmed || !dish.available) ? <p className="warning">{warning(dish)}</p> : null}
             <div className="offer">
               <strong>{rubles(dish.price)}</strong>
               <button className="dislike" aria-label={'Дизлайк · ' + dish.name} onClick={() => dislike(dish.id)}>
                 <Icon name="dislike"/>
               </button>
-              <button className="plus" disabled={disabled || !dish.available || conflict(dish)}
-                aria-label={'Добавить ' + dish.name} onClick={() => order(dish.id)}><Icon name="plus"/></button>
+              <button className="plus" disabled={disabled || !dish.available || (conflict(dish) && !removableConflict(dish, allergies))}
+                aria-label={'Добавить ' + dish.name} onClick={() => conflict(dish) ? setPanel({type:"dish",id:dish.id,omit:[]}) : order(dish.id)}><Icon name="plus"/></button>
             </div>
           </article>
         })}
@@ -233,24 +250,25 @@ export function Guest({table}: {table: string}) {
           {!!selected.ingredients.length && <p>Состав · {selected.ingredients.join(', ')}</p>}
           {!!selected.allergens.length && <p>Аллергены · {selected.allergens.join(', ')}</p>}
           {warning(selected) && <p className="warning">{warning(selected)}</p>}
-          {conflict(selected) && <p>Даже после удаления ингредиента ограничение остаётся. Уточните состав у персонала.</p>}
+          {conflict(selected) && <p>Уточните состав у персонала. Удаление ингредиента не снимает риск аллергии.</p>}
           {selected.removable.map(item => {
             const removed = panel.omit.includes(item)
             return <button key={item} className="omit" aria-pressed={removed} onClick={() => setPanel({...panel,
               omit: removed ? panel.omit.filter(name => item !== name) : [...panel.omit, item]
             })}>
-              <Icon name={removed ? 'check' : 'close'}/>Убрать {item}
+              <Icon name={removed ? 'check' : 'close'}/>{removed ? 'Убрать из блюда · ' : 'Убрать '}{item}
             </button>
           })}
-          <button className="add-order" disabled={disabled || !selected.available || conflict(selected)}
-            onClick={() => order(selected.id, panel.omit)}><Icon name="plus"/>Добавить в заказ</button>
+          <button className="add-order" disabled={disabled || !selected.available || !canRequest(selected,panel.omit)}
+            onClick={() => order(selected.id, panel.omit)}><Icon name="plus"/>{conflict(selected) ? "В корзину для уточнения" : "Добавить в заказ"}</button>
           <button className="dislike hide-dish" onClick={() => dislike(selected.id)}>
             <Icon name="dislike"/>Скрыть блюдо
           </button>
-          {personal && showTips && <Suggestions {...recommendations} exclude={selected.id}/>}
+          {showTips && selected.available && <Suggestions {...recommendations} data={detail} exclude={selected.id}/>}
         </div>
       </>}
       {notice}
     </Overlay>}
   </>
 }
+

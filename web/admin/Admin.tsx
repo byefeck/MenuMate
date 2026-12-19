@@ -1,3 +1,4 @@
+import tableCode from '../guest/table7.png'
 import {useState, useEffect} from 'react'
 import {api, type Dish} from '../api'
 
@@ -51,6 +52,7 @@ export function Admin() {
         </label>)}
       </div>
     </div>
+    <p><a href={tableCode} target="_blank" rel="noreferrer">Открыть QR-код стола №7 для печати</a></p>
     <h2>Наличие блюд</h2>
     {menu.map(item => <div className="row" key={item.id}>
       <div className="name"><strong>{item.name}</strong>

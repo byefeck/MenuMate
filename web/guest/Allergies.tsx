@@ -23,12 +23,16 @@ export function removableConflict(dish: Dish, allergies: string[]) {
   return conflicts.length > 0 && conflicts.every(name => removable.includes(name))
 }
 
+export function allergyNames(dish: Dish, allergies: string[]) {
+  const ingredients = terms(dish)
+  return allergies.filter(name => ingredients.includes(name))
+}
+
 export function allergyWarning(dish: Dish, allergies: string[]) {
   if (!allergies.length) return ''
   if (!dish.confirmed) return 'Состав не подтверждён'
-  const ingredients = terms(dish)
-  const matches = allergies.filter(name => ingredients.includes(name))
-  return matches.length ? 'В составе · ' + matches.join(', ') : ''
+  const matches = allergyNames(dish, allergies)
+  return matches.length ? 'Аллергия на ' + matches.join(', ') : ''
 }
 
 interface Props {

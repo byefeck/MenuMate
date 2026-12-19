@@ -51,10 +51,10 @@ export function Cart({cart, menu, guestId, disabled, budget, allergies, onRemove
       return <div key={line.id} className="line">
         {dish && <Photo dish={dish}/>}
         <div>{name}{line.qty > 1 && ' × ' + line.qty}
-          {line.omit.length > 0 && <small>Исключено · {line.omit.join(', ')}</small>}
+          {line.omit.length > 0 && <small>Просьба убрать · {line.omit.join(', ')}</small>}
           {whole && <small>{mine ? 'Мой заказ' : 'Другой гость'}</small>}
           {!dish?.available && <small>Закончилось</small>}
-          {warning && <small className="warning">{warning}</small>}
+          {warning && <small className="warning">{warning}. Уточните состав у персонала.</small>}
         </div>
         <strong>{rubles(line.unitPrice * line.qty)}</strong>
         {mine && <button aria-label={'Убрать ' + name} disabled={disabled} onClick={() => onRemove(line.id)}>

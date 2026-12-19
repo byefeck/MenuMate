@@ -9,7 +9,7 @@ createRoot(document.getElementById('root')!).render(
   <main className={admin ? undefined : 'guest'}>
     {admin ? <>
       <header>
-        <span className="brand">Menu<em>Mate</em></span>
+        <span className="brand">По<em>Вкусу</em></span>
         <span>Ресторан</span>
       </header>
       <Admin />

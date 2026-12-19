@@ -1,5 +1,6 @@
 import json
 import secrets
+import os
 
 from fastapi import APIRouter, HTTPException, Path, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +28,8 @@ class AddLine(BaseModel):
 
 @router.post("/join")
 def join(body: Join, request: Request, response: Response):
+    if os.getenv("MENUMATE_DEMO_TABLE") and body.table != os.environ["MENUMATE_DEMO_TABLE"]:
+        raise HTTPException(404, "Столик не найден")
     with connect(request.app.state.db_path) as db:
         db.execute("INSERT OR IGNORE INTO visits(table_id) VALUES (?)", (body.table,))
         visit = db.execute("SELECT id FROM visits WHERE table_id=?", (body.table,)).fetchone()[0]
